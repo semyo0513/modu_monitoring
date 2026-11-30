@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title>교사 화면 - 모두의 모니터링</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <section data-view="loading" class="center-page">
+    <div class="card"><p>불러오는 중입니다. 이 문구가 계속 보이면 인터넷 연결을 확인하세요.</p></div>
+  </section>
+
+  <!-- 로그인 -->
+  <section data-view="login" class="center-page" hidden>
+    <div class="card">
+      <div class="brand-badge">모두의 모니터링</div>
+      <h1>교사 화면</h1>
+      <p class="lead">등록된 교사 Google 계정으로 로그인하세요.</p>
+      <button type="button" id="loginButton" class="primary">Google 계정으로 로그인</button>
+      <p id="loginMessage" class="message" role="alert" hidden></p>
+      <p class="foot"><a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
+    </div>
+  </section>
+
+  <!-- 미등록 계정 -->
+  <section data-view="denied" class="center-page" hidden>
+    <div class="card">
+      <h1>등록되지 않은 계정</h1>
+      <p>관리자가 아래 UID를 Realtime Database의 <code>teachers/UID</code>에 불리언 <code>true</code>로 추가한 뒤 새로고침하세요.</p>
+      <p><code id="deniedUid" class="uid"></code></p>
+      <button type="button" id="copyUid" class="primary">UID 복사</button>
+      <button type="button" id="deniedLogout">다른 계정으로 로그인</button>
+    </div>
+  </section>
+
+  <!-- 대기실 -->
+  <section data-view="lobby" class="center-page" hidden>
+    <div class="card">
+      <div class="brand-badge">모두의 모니터링</div>
+      <h1>교실 준비</h1>
+      <p id="account" class="lead"></p>
+      <div id="previousRoom" class="tips" hidden>
+        <p id="previousText"></p>
+        <button type="button" id="resumeButton">이어서 열기</button>
+        <button type="button" id="discardButton" class="danger">삭제</button>
+      </div>
+      <button type="button" id="createButton" class="primary">새 교실 만들기</button>
+      <button type="button" id="logoutButton">로그아웃</button>
+      <p id="lobbyMessage" class="message" role="status" hidden></p>
+    </div>
+  </section>
+
+  <!-- 교실 -->
+  <section data-view="room" class="room" hidden>
+    <header class="toolbar">
+      <div class="group">
+        <span>코드 <strong id="roomCode"></strong></span>
+        <span id="roomStats" class="room-stats"></span>
+        <span id="onlineState" class="offline" role="status"></span>
+      </div>
+      <div class="group" role="group" aria-label="보기">
+        <button type="button" data-size-button="36">36</button>
+        <button type="button" data-size-button="25">25</button>
+        <button type="button" data-size-button="16">16</button>
+        <button type="button" data-size-button="9">9</button>
+        <button type="button" data-size-button="4">4</button>
+        <button type="button" data-size-button="1">1</button>
+      </div>
+      <div class="group">
+        <button type="button" id="prevButton" aria-label="이전">◀</button>
+        <span id="pageLabel"></span>
+        <button type="button" id="nextButton" aria-label="다음">▶</button>
+      </div>
+      <div class="group">
+        <input type="search" id="searchInput" placeholder="이름 검색" aria-label="학생 이름 검색">
+        <label class="check"><input type="checkbox" id="autoCheck"> 자동 넘김</label>
+        <select id="orderSelect" aria-label="넘김 순서">
+          <option value="sequence">순서대로</option>
+          <option value="random">랜덤</option>
+        </select>
+        <select id="secondsSelect" aria-label="넘김 간격">
+          <option value="3">3초</option>
+          <option value="5">5초</option>
+          <option value="10">10초</option>
+          <option value="30">30초</option>
+        </select>
+        <select id="sortSelect" aria-label="정렬">
+          <option value="joined">입장순</option>
+          <option value="name">이름순</option>
+        </select>
+        <label class="check"><input type="checkbox" id="soundCheck"> 알림음</label>
+      </div>
+      <div class="group end">
+        <button type="button" id="coverButton">가림 중 · 화면 보기</button>
+        <button type="button" id="lockButton">입장 마감</button>
+        <button type="button" id="inviteButton">접속 안내</button>
+        <button type="button" id="fullscreenButton" title="전체 화면">⛶</button>
+        <button type="button" id="helpButton" title="단축키 안내" aria-expanded="false">?</button>
+        <button type="button" id="endButton" class="danger">전체 종료</button>
+      </div>
+    </header>
+    <p id="roomMessage" class="banner" role="alert" hidden></p>
+    <aside id="pendingPanel" class="pending" hidden>
+      <div class="pending-head">
+        <strong id="pendingTitle"></strong>
+        <button type="button" id="approveAllButton">모두 승인</button>
+        <button type="button" id="rejectAllButton" class="danger">모두 거절</button>
+      </div>
+      <ul id="pendingList"></ul>
+    </aside>
+    <div id="invite" class="invite">
+      <h2>화면 공유 대기 중</h2>
+      <p id="inviteCode" class="invite-code" title="클릭하여 코드 복사"></p>
+      <p id="inviteUrl" class="invite-url"></p>
+      <div class="invite-actions">
+        <button type="button" id="copyCode">코드 복사</button>
+        <button type="button" id="copyUrl" class="primary">접속 주소 복사</button>
+      </div>
+      <p><a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
+    </div>
+    <div id="grid" class="grid" data-size="25" hidden></div>
+    <aside id="shortcutHelp" class="shortcut-help" hidden>
+      <h3>단축키 안내</h3>
+      <ul>
+        <li><span>즉시 가리기</span><kbd>Esc</kbd></li>
+        <li><span>화면 가림 전환</span><kbd>Space</kbd> / <kbd>H</kbd></li>
+        <li><span>이전 / 다음 페이지</span><kbd>←</kbd> / <kbd>→</kbd></li>
+        <li><span>1 / 4 / 9 / 25 화면</span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></li>
+        <li><span>타일 클릭</span><span>1화면 확대 / 복귀</span></li>
+      </ul>
+    </aside>
+  </section>
+  <script type="module" src="js/teacher.js"></script>
+</body>
+</html>

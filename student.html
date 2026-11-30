@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
+  <title>학생 화면 공유 - 모두의 모니터링</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="center-page">
+  <main class="card">
+    <!-- 입장 -->
+    <section data-view="form">
+      <div class="brand-badge">모두의 모니터링</div>
+      <h1>학생 화면 공유</h1>
+      <p class="lead">선생님이 알려 준 교실 코드로 입장하세요.</p>
+      <form id="joinForm" novalidate>
+        <label>교실 코드
+          <input id="roomInput" class="code-input" maxlength="8" autocomplete="off"
+                 autocapitalize="characters" spellcheck="false" placeholder="6자리">
+        </label>
+        <label>이름
+          <input id="nameInput" maxlength="20" autocomplete="off" placeholder="1~20자">
+        </label>
+        <label class="check"><input type="checkbox" id="saveCheck"> 이 기기에 코드/이름 저장</label>
+        <div class="tips">
+          <strong>공유 전에 확인하세요</strong>
+          <ul>
+            <li>메신저·메일 같은 개인 창을 닫고 알림을 끕니다.</li>
+            <li>선택창에서 <b>전체 화면</b>을 고릅니다. 창이나 탭은 공유할 수 없습니다.</li>
+            <li>소리는 공유하지 않습니다. 이 앱에는 녹화 기능이 없습니다.</li>
+          </ul>
+        </div>
+        <!-- 준비가 끝나면 js/student.js가 버튼을 켠다. -->
+        <button type="submit" id="joinButton" class="primary" disabled>입장 및 공유 시작</button>
+      </form>
+      <p id="formMessage" class="message" role="alert">불러오는 중입니다. 이 문구가 계속 보이면 인터넷 연결을 확인하세요.</p>
+      <p class="foot"><a href="privacy.html" target="_blank" rel="noopener">개인정보처리방침</a></p>
+    </section>
+
+    <!-- 공유 중 -->
+    <section data-view="session" hidden>
+      <div class="session-meta">
+        <p id="who" class="who"></p>
+        <span id="sessionTimer" class="session-timer">00:00</span>
+      </div>
+      <div id="status" class="status" data-state="waiting" role="status">
+        <h1 id="statusTitle"></h1>
+        <p id="statusDetail"></p>
+      </div>
+      <div class="tips">
+        <ul>
+          <li>다른 창으로 이동해도 공유는 계속됩니다. 알림과 다른 창도 화면에 보입니다.</li>
+          <li>이 탭을 닫거나 노트북이 절전 모드가 되면 연결이 끊깁니다.</li>
+        </ul>
+      </div>
+      <div class="session-actions">
+        <button type="button" id="switchScreenButton">화면 다시 선택</button>
+        <button type="button" id="stopButton" class="danger">공유 중지</button>
+      </div>
+    </section>
+  </main>
+  <script type="module" src="js/student.js"></script>
+</body>
+</html>

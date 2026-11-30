@@ -1,0 +1,98 @@
+{
+  "rules": {
+    "teachers": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false
+      }
+    },
+    "rooms": {
+      "$room": {
+        ".write": "auth != null && !newData.exists() && data.child('meta/teacherUid').val() === auth.uid",
+        "meta": {
+          ".read": "auth != null",
+          ".write": "auth != null && root.child('teachers').child(auth.uid).val() === true && (!data.exists() || data.child('teacherUid').val() === auth.uid) && newData.child('teacherUid').val() === auth.uid",
+          ".validate": "$room.matches(/^[A-HJ-NP-Z2-9]{6}$/) && newData.hasChildren(['teacherUid','createdAt','locked'])",
+          "teacherUid": {
+            ".validate": "newData.isString()"
+          },
+          "createdAt": {
+            ".validate": "newData.isNumber()"
+          },
+          "locked": {
+            ".validate": "newData.isBoolean()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "members": {
+          ".read": "auth != null && root.child('rooms').child($room).child('meta/teacherUid').val() === auth.uid",
+          "$uid": {
+            ".read": "(auth != null && auth.uid === $uid) || (auth != null && root.child('rooms').child($room).child('meta/teacherUid').val() === auth.uid)",
+            ".write": "(auth != null && root.child('rooms').child($room).child('meta/teacherUid').val() === auth.uid) || (auth != null && auth.uid === $uid && (!newData.exists() || root.child('rooms').child($room).child('meta/locked').val() === false || root.child('rooms').child($room).child('approved').child(auth.uid).val() === true))",
+            ".validate": "newData.hasChildren(['name','joinedAt'])",
+            "name": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 20"
+            },
+            "joinedAt": {
+              ".validate": "newData.isNumber()"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        },
+        "approved": {
+          ".read": "auth != null && root.child('rooms').child($room).child('meta/teacherUid').val() === auth.uid",
+          "$uid": {
+            ".read": "(auth != null && auth.uid === $uid) || (auth != null && root.child('rooms').child($room).child('meta/teacherUid').val() === auth.uid)",
+            ".write": "auth != null && root.child('rooms').child($room).child('meta/teacherUid').val() === auth.uid",
+            ".validate": "newData.val() === true"
+          }
+        },
+        "signals": {
+          "$uid": {
+            ".read": "(auth != null && root.child('rooms').child($room).child('meta/teacherUid').val() === auth.uid) || (auth != null && auth.uid === $uid && root.child('rooms').child($room).child('approved').child(auth.uid).val() === true)",
+            ".write": "(auth != null && root.child('rooms').child($room).child('meta/teacherUid').val() === auth.uid) || (auth != null && auth.uid === $uid && root.child('rooms').child($room).child('approved').child(auth.uid).val() === true)",
+            "offer": {
+              "type": {
+                ".validate": "newData.val() === 'offer'"
+              },
+              "sdp": {
+                ".validate": "newData.isString() && newData.val().length < 30000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "answer": {
+              "type": {
+                ".validate": "newData.val() === 'answer'"
+              },
+              "sdp": {
+                ".validate": "newData.isString() && newData.val().length < 30000"
+              },
+              "$other": {
+                ".validate": false
+              }
+            },
+            "studentIce": {
+              "$id": {
+                ".validate": "newData.hasChild('candidate')"
+              }
+            },
+            "teacherIce": {
+              "$id": {
+                ".validate": "newData.hasChild('candidate')"
+              }
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    }
+  }
+}
