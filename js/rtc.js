@@ -86,7 +86,8 @@ function candidateQueue(pc) {
 
 // iceTransportPolicy: 'relay'는 학교 망에서 TURN 중계만 따로 시험할 때 사용한다.
 export async function createStudentPeer({
-  stream, iceServers, io, onState = () => {}, iceTransportPolicy = 'all',
+  stream, iceServers, io, onState = () => {}, onCommand = () => {}, onChannelOpen = () => {},
+  iceTransportPolicy = 'all',
 }) {
   const pc = new RTCPeerConnection({ iceServers, iceTransportPolicy });
   const queue = candidateQueue(pc);
@@ -94,16 +95,32 @@ export async function createStudentPeer({
   track.contentHint = 'detail'; // 글자 선명도 우선
   const sender = pc.addTrack(track, stream);
 
-  // 화질 명령 통로(교사 -> 학생)
+  // 화질·제어 명령 통로(교사 <-> 학생)
   const channel = pc.createDataChannel('control');
   let level = 'low';
   let chain = Promise.resolve(); // setParameters가 겹치지 않게 순서대로 실행
   const apply = () => { chain = chain.then(() => applyQuality(sender, level)).catch(console.warn); };
-  channel.onopen = apply;
-  channel.onmessage = ({ data }) => {
-    if (!Object.hasOwn(QUALITY, data)) return; // 입력 검증
-    level = data;
+  channel.onopen = () => {
     apply();
+    onChannelOpen();
+  };
+  channel.onmessage = ({ data }) => {
+    if (Object.hasOwn(QUALITY, data)) {
+      level = data;
+      apply();
+      return;
+    }
+    try {
+      const msg = JSON.parse(data);
+      if (msg && typeof msg === 'object') {
+        if (msg.type === 'quality' && Object.hasOwn(QUALITY, msg.level)) {
+          level = msg.level;
+          apply();
+        } else {
+          onCommand(msg);
+        }
+      }
+    } catch { /* 잘못된 데이터 무시 */ }
   };
 
   pc.onicecandidate = ({ candidate }) => {
@@ -131,6 +148,11 @@ export async function createStudentPeer({
 
   return {
     pc,
+    send(payload) {
+      if (channel.readyState !== 'open') return false;
+      channel.send(typeof payload === 'string' ? payload : JSON.stringify(payload));
+      return true;
+    },
     async replaceTrack(newTrack) {
       newTrack.contentHint = 'detail';
       await sender.replaceTrack(newTrack);
@@ -142,7 +164,9 @@ export async function createStudentPeer({
 }
 
 // iceServers: 배열 또는 배열을 돌려주는 함수(만료 전에 새 TURN 계정을 받기 위함)
-export function createTeacherPeer({ iceServers, io, onStream, onState = () => {} }) {
+export function createTeacherPeer({
+  iceServers, io, onStream, onState = () => {}, onMessage = () => {}, onChannelOpen = () => {},
+}) {
   let pc = null;
   let channel = null;
   let offIce = null;
@@ -151,6 +175,11 @@ export function createTeacherPeer({ iceServers, io, onStream, onState = () => {}
 
   const reset = () => { offIce?.(); pc?.close(); offIce = pc = channel = null; };
   const sendQuality = () => { if (channel?.readyState === 'open') channel.send(wanted); };
+  const sendPayload = (payload) => {
+    if (channel?.readyState !== 'open') return false;
+    channel.send(typeof payload === 'string' ? payload : JSON.stringify(payload));
+    return true;
+  };
 
   // 학생이 새 offer를 올릴 때마다(최초·재연결) 연결을 새로 만든다.
   const offOffer = io.onValue('offer', async (offer) => {
@@ -165,8 +194,20 @@ export function createTeacherPeer({ iceServers, io, onStream, onState = () => {}
     peer.onconnectionstatechange = () => onState(peer.connectionState);
     peer.ondatachannel = (event) => {
       channel = event.channel;
-      channel.onopen = sendQuality;
-      sendQuality();
+      channel.onopen = () => {
+        sendQuality();
+        onChannelOpen();
+      };
+      channel.onmessage = ({ data }) => {
+        try {
+          const msg = JSON.parse(data);
+          if (msg && typeof msg === 'object') onMessage(msg);
+        } catch { /* 잘못된 데이터 무시 */ }
+      };
+      if (channel.readyState === 'open') {
+        sendQuality();
+        onChannelOpen();
+      }
     };
     peer.onicecandidate = ({ candidate }) => {
       if (candidate) io.push('teacherIce', candidate.toJSON());
@@ -186,6 +227,7 @@ export function createTeacherPeer({ iceServers, io, onStream, onState = () => {}
 
   return {
     setQuality(level) { wanted = level; sendQuality(); },
+    send: sendPayload,
     getPc: () => pc,
     close() { sequence += 1; offOffer(); reset(); },
   };

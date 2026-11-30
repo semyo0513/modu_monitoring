@@ -76,6 +76,13 @@
       </div>
       <div class="group">
         <input type="search" id="searchInput" placeholder="이름 검색" aria-label="학생 이름 검색">
+        <select id="statusFilter" aria-label="상태 필터">
+          <option value="all">전체 상태</option>
+          <option value="help">✋ 도움 요청</option>
+          <option value="done">✅ 제출 완료</option>
+          <option value="working">진행 중</option>
+          <option value="blackout">검은 화면</option>
+        </select>
         <label class="check"><input type="checkbox" id="autoCheck"> 자동 넘김</label>
         <select id="orderSelect" aria-label="넘김 순서">
           <option value="sequence">순서대로</option>
@@ -102,6 +109,29 @@
         <button type="button" id="endButton" class="danger">전체 종료</button>
       </div>
     </header>
+    <div class="exam-bar">
+      <div class="group">
+        <span class="bar-label">수행평가</span>
+        <input type="number" id="examMinutes" min="1" max="180" value="10" aria-label="수행평가 시간(분)">
+        <span>분</span>
+        <button type="button" id="examStartButton">타이머 시작</button>
+        <button type="button" id="examResetButton">초기화</button>
+        <strong id="examCountdown" class="exam-countdown" hidden>10:00</strong>
+        <label class="check"><input type="checkbox" id="examAutoLock"> 종료 시 검은 화면</label>
+      </div>
+      <div class="group">
+        <button type="button" id="selectVisibleButton">현재 화면 선택</button>
+        <button type="button" id="selectIncompleteButton">미완료 선택</button>
+        <button type="button" id="clearSelectButton">선택 해제</button>
+        <span id="selectedCount" class="room-stats">0명 선택</span>
+      </div>
+      <div class="group end">
+        <button type="button" id="openMessageButton">✉ 메세지 보내기</button>
+        <button type="button" id="blackoutSelectedButton">⬛ 선택 검은 화면</button>
+        <button type="button" id="blackoutAllButton">⬛ 전체 검은 화면</button>
+        <button type="button" id="resetStatusButton">상태 초기화</button>
+      </div>
+    </div>
     <p id="roomMessage" class="banner" role="alert" hidden></p>
     <aside id="pendingPanel" class="pending" hidden>
       <div class="pending-head">
@@ -132,6 +162,24 @@
         <li><span>타일 클릭</span><span>1화면 확대 / 복귀</span></li>
       </ul>
     </aside>
+    <div id="messageModal" class="modal-backdrop" hidden>
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="messageModalTitle">
+        <h3 id="messageModalTitle">학생에게 메세지 보내기</h3>
+        <p id="messageTarget" class="modal-target"></p>
+        <div class="preset-list">
+          <button type="button" class="preset-btn" data-preset="수행평가 종료 5분 전입니다. 저장하세요!">5분 전 저장 안내</button>
+          <button type="button" class="preset-btn" data-preset="제출 완료 후 '제출 완료' 버튼을 눌러 주세요.">완료 버튼 안내</button>
+          <button type="button" class="preset-btn" data-preset="잠시 선생님을 봐 주세요.">주의 집중</button>
+          <button type="button" class="preset-btn" data-preset="화면 공유 상태를 확인해 주세요.">화면 확인 요청</button>
+        </div>
+        <textarea id="messageText" rows="3" maxlength="200" placeholder="전달할 메세지를 입력하세요 (최대 200자)"></textarea>
+        <label class="check"><input type="checkbox" id="messageUrgent" checked> 강조 알림 (알림음 + 확인 버튼)</label>
+        <div class="modal-actions">
+          <button type="button" id="closeMessageButton">취소</button>
+          <button type="button" id="sendMessageButton" class="primary">메세지 발송</button>
+        </div>
+      </div>
+    </div>
   </section>
   <script type="module" src="js/teacher.js"></script>
 </body>

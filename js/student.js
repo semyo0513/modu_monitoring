@@ -54,6 +54,15 @@ const ui = {
   statusDetail: $('#statusDetail'),
   who: $('#who'),
   timer: $('#sessionTimer'),
+  examBanner: $('#examBanner'),
+  examRemaining: $('#examRemaining'),
+  teacherMsgBox: $('#teacherMessageBox'),
+  teacherMsgText: $('#teacherMessageText'),
+  teacherMsgTime: $('#teacherMessageTime'),
+  ackMsg: $('#ackMessageButton'),
+  examStatusButtons: document.querySelectorAll('[data-exam-status]'),
+  blackoutOverlay: $('#blackoutOverlay'),
+  blackoutText: $('#blackoutText'),
   switchScreen: $('#switchScreenButton'),
   stop: $('#stopButton'),
 };
@@ -154,8 +163,9 @@ async function startSession(room, name, stream) {
   const current = {
     room, name, user, stream, paths, joinedAt, startedAt: Date.now(),
     approved: false, ended: false, online: true, wasOffline: false,
+    examStatus: 'working', examEndAt: 0, examRunning: false, examRemainingMs: 0,
     peer: null, offOffer: null, generation: 0, attempt: 0,
-    timers: { restart: 0, drop: 0, member: 0, clock: 0 },
+    timers: { restart: 0, drop: 0, member: 0, clock: 0, exam: 0 },
     watchers: [],
   };
   session = current;
@@ -164,6 +174,10 @@ async function startSession(room, name, stream) {
   else storage.remove(SAVE_KEY);
 
   ui.who.textContent = `교실 ${room} · ${name}`;
+  ui.examBanner.hidden = true;
+  ui.teacherMsgBox.hidden = true;
+  ui.blackoutOverlay.hidden = true;
+  setExamStatusButtons('working');
   updateClock(current);
   current.timers.clock = setInterval(() => updateClock(current), 1000);
   setStatus('waiting');
@@ -288,6 +302,12 @@ async function startPeer(s) {
       io,
       iceTransportPolicy,
       onState: (state) => { if (!stale()) onPeerState(s, state); },
+      onChannelOpen: () => {
+        if (!stale() && s.examStatus !== 'working') {
+          peer.send({ type: 'status', status: s.examStatus });
+        }
+      },
+      onCommand: (cmd) => { if (!stale()) handleTeacherCommand(s, cmd); },
     });
     if (stale()) {
       peer.close();
@@ -315,6 +335,89 @@ function onPeerState(s, state) {
   } else if (state === 'failed') {
     setStatus(s.attempt >= 2 ? 'blocked' : 'unstable');
     scheduleRestart(s, nextDelay(s));
+  }
+}
+
+function setExamStatusButtons(status) {
+  ui.examStatusButtons.forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.dataset.examStatus === status));
+  });
+}
+
+function playAlertChime() {
+  try {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctx = new AudioContext();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(784, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1046, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.08, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.31);
+    setTimeout(() => ctx.close().catch(() => {}), 500);
+  } catch { /* 오디오 재생 불가 시 무시 */ }
+}
+
+function renderStudentExamTimer(s) {
+  const ms = s.examRunning ? Math.max(0, s.examEndAt - Date.now()) : s.examRemainingMs;
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const r = String(sec % 60).padStart(2, '0');
+  ui.examRemaining.textContent = `${m}:${r}`;
+  ui.examBanner.classList.toggle('urgent', ms > 0 && ms <= 60_000);
+}
+
+function handleTeacherCommand(s, cmd) {
+  if (cmd.type === 'blackout') {
+    ui.blackoutText.textContent = normalizeName(cmd.text).slice(0, 100) || '선생님을 봐 주세요';
+    ui.blackoutOverlay.hidden = !cmd.active;
+    return;
+  }
+  if (cmd.type === 'notice') {
+    const text = normalizeName(cmd.text).slice(0, 200);
+    if (!text) return;
+    const now = new Date();
+    ui.teacherMsgTime.textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    ui.teacherMsgText.textContent = text;
+    ui.teacherMsgBox.hidden = false;
+    if (cmd.urgent) playAlertChime();
+    return;
+  }
+  if (cmd.type === 'exam') {
+    clearInterval(s.timers.exam);
+    if (cmd.reset) {
+      s.examRunning = false;
+      s.examRemainingMs = 0;
+      ui.examBanner.hidden = true;
+      return;
+    }
+    ui.examBanner.hidden = false;
+    s.examRunning = Boolean(cmd.active);
+    s.examRemainingMs = Math.max(0, Number(cmd.remainingMs) || 0);
+    s.examEndAt = Date.now() + s.examRemainingMs;
+    renderStudentExamTimer(s);
+    if (s.examRunning) {
+      s.timers.exam = setInterval(() => {
+        if (s.ended || !s.examRunning) return;
+        renderStudentExamTimer(s);
+        if (s.examEndAt - Date.now() <= 0) {
+          s.examRunning = false;
+          s.examRemainingMs = 0;
+          clearInterval(s.timers.exam);
+        }
+      }, 500);
+    }
+    return;
+  }
+  if (cmd.type === 'resetStatus') {
+    s.examStatus = 'working';
+    setExamStatusButtons('working');
   }
 }
 
@@ -363,6 +466,10 @@ function endSession(s, reason) {
   stopPeer(s);
   clearTimeout(s.timers.member);
   clearInterval(s.timers.clock);
+  clearInterval(s.timers.exam);
+  ui.blackoutOverlay.hidden = true;
+  ui.teacherMsgBox.hidden = true;
+  ui.examBanner.hidden = true;
   s.watchers.forEach((off) => off());
   s.stream.getTracks().forEach((t) => t.stop()); // 화면 캡처 완전 종료
   if (session === s) session = null;
@@ -414,6 +521,19 @@ function init() {
   ui.form.addEventListener('submit', (event) => {
     event.preventDefault();
     join();
+  });
+  ui.examStatusButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!session || session.ended) return;
+      const status = btn.dataset.examStatus;
+      session.examStatus = status;
+      setExamStatusButtons(status);
+      session.peer?.send({ type: 'status', status });
+    });
+  });
+  ui.ackMsg.addEventListener('click', () => {
+    ui.teacherMsgBox.hidden = true;
+    session?.peer?.send({ type: 'ack' });
   });
   ui.switchScreen.addEventListener('click', () => switchScreen());
   ui.stop.addEventListener('click', () => { if (session) endSession(session, 'STOPPED'); });

@@ -1,4 +1,4 @@
-// js/teacher-grid.js : 학생 화면 격자 - 타일, 36·25·16·9·4·1 보기, 넘김, 가리기, 검색, 화질 결정
+// js/teacher-grid.js : 학생 화면 격자 - 타일, 36·25·16·9·4·1 보기, 넘김, 가리기, 검색, 선택, 수행평가 상태
 // DB를 직접 다루지 않는다. 연결·내보내기는 teacher.js가 전달한 함수를 호출한다.
 import { planQuality } from './rtc.js';
 import {
@@ -35,26 +35,50 @@ function button(className, text, label, onClick) {
 export function createGrid({ container, onReconnect, onRemove, onChange }) {
   const tiles = new Map(); // uid -> 타일 정보
   const starred = new Set(); // 이름을 저장하지 않도록 메모리에만 둔다.
+  const selected = new Set();
   const rotation = createRandomRotation();
   const view = {
     size: 25, page: 0, sort: 'joined', random: false,
-    auto: false, seconds: 3, covered: true, filter: '', // 가리기는 기본으로 켠다.
+    auto: false, seconds: 3, covered: true, filter: '', statusFilter: 'all',
   };
   let lastSize = 25; // 1화면에서 돌아갈 보기
   let focus = null; // 1화면에서 보고 있는 학생
   let timer = 0;
 
+  const matchesStatus = (tile) => {
+    if (view.statusFilter === 'all') return true;
+    if (view.statusFilter === 'blackout') return tile.blackout;
+    return tile.examStatus === view.statusFilter;
+  };
+
   const ordered = () => {
     const query = view.filter.trim().toLowerCase();
     const list = [...tiles.values()]
-      .map((t) => t.info)
-      .filter((info) => !query || info.name.toLowerCase().includes(query));
+      .filter((t) => (!query || t.info.name.toLowerCase().includes(query)) && matchesStatus(t))
+      .map((t) => t.info);
     return sortStudents(list, { mode: view.sort, starred });
   };
 
   function updateMeta(tile) {
-    const parts = [tile.routeText, tile.statsText].filter(Boolean);
+    const drop = tile.drops > 0 ? `끊김 ${tile.drops}` : '';
+    const parts = [tile.routeText, tile.statsText, drop].filter(Boolean);
     tile.meta.textContent = parts.join(' · ');
+  }
+
+  function updateBadge(tile) {
+    if (tile.blackout) {
+      tile.badge.dataset.kind = 'blackout';
+      tile.badge.textContent = '⬛ 검은 화면';
+    } else if (tile.examStatus === 'help') {
+      tile.badge.dataset.kind = 'help';
+      tile.badge.textContent = '✋ 도움 요청';
+    } else if (tile.examStatus === 'done') {
+      tile.badge.dataset.kind = 'done';
+      tile.badge.textContent = '✅ 제출 완료';
+    } else {
+      tile.badge.dataset.kind = '';
+      tile.badge.textContent = '';
+    }
   }
 
   function render() {
@@ -90,18 +114,31 @@ export function createGrid({ container, onReconnect, onRemove, onChange }) {
 
     const shown = new Set(visible);
     const orderIndex = new Map(list.map((s, i) => [s.uid, i]));
+    let connected = 0;
+    let helpCount = 0;
+    let doneCount = 0;
+    let blackoutCount = 0;
+
     tiles.forEach((tile, uid) => {
       const isShown = shown.has(uid);
       tile.root.style.order = orderIndex.get(uid) ?? 0; // DOM을 옮기지 않아 영상이 끊기지 않는다.
       tile.root.hidden = !isShown;
       tile.star.setAttribute('aria-pressed', String(starred.has(uid)));
+      const isSelected = selected.has(uid);
+      tile.select.checked = isSelected;
+      tile.root.classList.toggle('selected', isSelected);
+
+      if (tile.state === 'connected') connected += 1;
+      if (tile.examStatus === 'help') helpCount += 1;
+      if (tile.examStatus === 'done') doneCount += 1;
+      if (tile.blackout) blackoutCount += 1;
+
       if (tile.level !== levels[uid]) {
         tile.level = levels[uid];
         tile.setLevel(tile.level);
       }
     });
 
-    const connected = [...tiles.values()].filter((t) => t.state === 'connected').length;
     container.dataset.size = view.size;
     container.classList.toggle('covered', view.covered);
     onChange({
@@ -110,6 +147,10 @@ export function createGrid({ container, onReconnect, onRemove, onChange }) {
       filteredTotal: list.length,
       total: tiles.size,
       connected,
+      helpCount,
+      doneCount,
+      blackoutCount,
+      selectedIds: [...selected],
       visibleIds: visible,
     });
   }
@@ -151,16 +192,26 @@ export function createGrid({ container, onReconnect, onRemove, onChange }) {
     add(info, setLevel) {
       const root = element('figure', 'tile');
       root.dataset.state = 'waiting';
+      root.dataset.exam = 'working';
       const screen = button('tile-screen', undefined, '크게 보기 / 돌아가기', () => openOne(info.uid));
       const video = element('video');
       video.muted = true;
       video.autoplay = true;
       video.playsInline = true;
       const cover = element('span', 'tile-cover', '화면 가림');
+      const badge = element('span', 'tile-badge');
       const status = element('span', 'tile-status', STATE_TEXT.waiting);
-      screen.append(video, cover, status);
+      screen.append(video, cover, badge, status);
 
       const caption = element('figcaption');
+      const select = element('input', 'tile-select');
+      select.type = 'checkbox';
+      select.setAttribute('aria-label', `${info.name} 선택`);
+      select.addEventListener('change', () => {
+        if (select.checked) selected.add(info.uid);
+        else selected.delete(info.uid);
+        render();
+      });
       const dot = element('span', 'tile-dot');
       const star = button('star', '★', '위에 고정', () => {
         if (!starred.delete(info.uid)) starred.add(info.uid);
@@ -170,13 +221,14 @@ export function createGrid({ container, onReconnect, onRemove, onChange }) {
       const meta = element('span', 'tile-meta');
       const reconnect = button('tile-action', '↻', '다시 연결', () => onReconnect(info.uid));
       const remove = button('tile-action', '✕', '내보내기', () => onRemove(tiles.get(info.uid).info));
-      caption.append(dot, star, name, meta, reconnect, remove);
+      caption.append(select, dot, star, name, meta, reconnect, remove);
 
       root.append(screen, caption);
       container.append(root);
       tiles.set(info.uid, {
-        info, root, video, name, status, meta, star, setLevel,
-        level: null, state: 'waiting', routeText: '', statsText: '',
+        info, root, video, name, status, meta, badge, select, star, setLevel,
+        level: null, state: 'waiting', examStatus: 'working', blackout: false,
+        routeText: '', statsText: '', drops: 0,
       });
       render();
     },
@@ -186,6 +238,7 @@ export function createGrid({ container, onReconnect, onRemove, onChange }) {
       if (!tile || (tile.info.name === info.name && tile.info.joinedAt === info.joinedAt)) return;
       tile.info = info;
       tile.name.textContent = info.name;
+      tile.select.setAttribute('aria-label', `${info.name} 선택`);
       render();
     },
 
@@ -199,14 +252,65 @@ export function createGrid({ container, onReconnect, onRemove, onChange }) {
     setState(uid, state) {
       const tile = tiles.get(uid);
       if (!tile) return;
+      const prev = tile.state;
       tile.state = state;
       tile.root.dataset.state = state;
       tile.status.textContent = STATE_TEXT[state] ?? '';
+      if (prev === 'connected' && (state === 'disconnected' || state === 'failed')) {
+        tile.drops += 1;
+        updateMeta(tile);
+      }
       if (state !== 'connected') {
         tile.routeText = '';
         tile.statsText = '';
         updateMeta(tile);
       }
+      render();
+    },
+
+    setExamStatus(uid, examStatus) {
+      const tile = tiles.get(uid);
+      if (!tile) return;
+      tile.examStatus = examStatus;
+      tile.root.dataset.exam = examStatus;
+      updateBadge(tile);
+      render();
+    },
+
+    setBlackout(uid, active) {
+      const tile = tiles.get(uid);
+      if (!tile) return;
+      tile.blackout = Boolean(active);
+      updateBadge(tile);
+      render();
+    },
+
+    selectVisible() {
+      const visible = pageItems(ordered(), view.page, view.size);
+      visible.forEach((s) => selected.add(s.uid));
+      render();
+    },
+
+    selectIncomplete() {
+      tiles.forEach((tile, uid) => {
+        if (tile.examStatus !== 'done') selected.add(uid);
+      });
+      render();
+    },
+
+    clearSelection() {
+      selected.clear();
+      render();
+    },
+
+    resetExamStatuses() {
+      tiles.forEach((tile) => {
+        tile.examStatus = 'working';
+        tile.root.dataset.exam = 'working';
+        tile.drops = 0;
+        updateBadge(tile);
+        updateMeta(tile);
+      });
       render();
     },
 
@@ -239,6 +343,7 @@ export function createGrid({ container, onReconnect, onRemove, onChange }) {
       tile.root.remove();
       tiles.delete(uid);
       starred.delete(uid);
+      selected.delete(uid);
       if (focus === uid) focus = null;
       render();
     },
@@ -258,11 +363,11 @@ export function createGrid({ container, onReconnect, onRemove, onChange }) {
       restartTimer(); // 직접 넘긴 직후 자동으로 또 넘어가지 않게 한다.
     },
 
-    // sort, random, auto, seconds, covered, filter 변경
+    // sort, random, auto, seconds, covered, filter, statusFilter 변경
     set(options) {
       Object.assign(view, options);
-      if ('random' in options || 'filter' in options) rotation.reset();
-      if ('filter' in options) view.page = 0;
+      if ('random' in options || 'filter' in options || 'statusFilter' in options) rotation.reset();
+      if ('filter' in options || 'statusFilter' in options) view.page = 0;
       if ('auto' in options || 'seconds' in options) restartTimer();
       render();
     },
@@ -273,11 +378,12 @@ export function createGrid({ container, onReconnect, onRemove, onChange }) {
       tiles.forEach((t) => { t.video.srcObject = null; });
       tiles.clear();
       starred.clear();
+      selected.clear();
       rotation.reset();
       container.replaceChildren();
       Object.assign(view, {
         size: 25, page: 0, sort: 'joined', random: false,
-        auto: false, seconds: 3, covered: true, filter: '',
+        auto: false, seconds: 3, covered: true, filter: '', statusFilter: 'all',
       });
       lastSize = 25;
       focus = null;

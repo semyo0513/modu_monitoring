@@ -35,6 +35,7 @@ const ui = {
   next: $('#nextButton'),
   pageLabel: $('#pageLabel'),
   search: $('#searchInput'),
+  statusFilter: $('#statusFilter'),
   auto: $('#autoCheck'),
   order: $('#orderSelect'),
   seconds: $('#secondsSelect'),
@@ -59,13 +60,36 @@ const ui = {
   copyCode: $('#copyCode'),
   copyUrl: $('#copyUrl'),
   grid: $('#grid'),
+  examMinutes: $('#examMinutes'),
+  examStart: $('#examStartButton'),
+  examReset: $('#examResetButton'),
+  examCountdown: $('#examCountdown'),
+  examAutoLock: $('#examAutoLock'),
+  selectVisible: $('#selectVisibleButton'),
+  selectIncomplete: $('#selectIncompleteButton'),
+  clearSelect: $('#clearSelectButton'),
+  selectedCount: $('#selectedCount'),
+  openMessage: $('#openMessageButton'),
+  blackoutSelected: $('#blackoutSelectedButton'),
+  blackoutAll: $('#blackoutAllButton'),
+  resetStatus: $('#resetStatusButton'),
+  messageModal: $('#messageModal'),
+  messageTarget: $('#messageTarget'),
+  messageText: $('#messageText'),
+  messageUrgent: $('#messageUrgent'),
+  closeMessage: $('#closeMessageButton'),
+  sendMessage: $('#sendMessageButton'),
+  presetButtons: document.querySelectorAll('[data-preset]'),
 };
 
 let fb = null;
 let user = null;
 let room = null; // 열려 있는 교실의 상태
 let showInvite = false;
-let view = { covered: true, total: 0, filteredTotal: 0, connected: 0, visibleIds: [] };
+let view = {
+  covered: true, total: 0, filteredTotal: 0, connected: 0,
+  helpCount: 0, doneCount: 0, blackoutCount: 0, selectedIds: [], visibleIds: [],
+};
 let busy = false;
 let statsTimer = 0;
 let audioCtx = null;
@@ -204,6 +228,9 @@ async function openRoom(code, { resumed = false } = {}) {
   room = {
     code, locked: false, members: {}, approved: {},
     students: new Map(), pending: [], watchers: [], ice: null,
+    globalBlackout: false,
+    blackoutMessage: '선생님을 봐 주세요',
+    exam: { running: false, endAt: 0, remainingMs: 0, timer: 0 },
   };
   const current = room;
 
@@ -213,10 +240,16 @@ async function openRoom(code, { resumed = false } = {}) {
   ui.inviteUrl.textContent = link.href;
   showInvite = false;
   ui.search.value = '';
+  ui.statusFilter.value = 'all';
   ui.auto.checked = false;
   ui.order.value = 'sequence';
   ui.seconds.value = '3';
   ui.sort.value = 'joined';
+  ui.examCountdown.hidden = true;
+  ui.examStart.textContent = '타이머 시작';
+  ui.blackoutAll.textContent = '⬛ 전체 검은 화면';
+  ui.blackoutAll.setAttribute('aria-pressed', 'false');
+  ui.messageModal.hidden = true;
   ui.shortcutHelp.hidden = true;
   ui.helpButton.setAttribute('aria-expanded', 'false');
   notice(ui.roomMessage);
@@ -364,12 +397,13 @@ function iceProvider(current) {
 
 function addStudent(current, info) {
   const { uid } = info;
-  const student = { peer: null, level: 'off' };
+  const student = { peer: null, level: 'off', blackout: current.globalBlackout };
   current.students.set(uid, student);
   grid.add(info, (level) => {
     student.level = level;
     student.peer?.setQuality(level);
   });
+  grid.setBlackout(uid, student.blackout);
   connectPeer(current, uid, student);
 }
 
@@ -386,6 +420,24 @@ function connectPeer(current, uid, student) {
       if (!isCurrent(peer)) return;
       grid.setState(uid, state);
       if (state === 'connected') showRoute(peer, uid, isCurrent);
+    },
+    onChannelOpen: () => {
+      if (!isCurrent(peer)) return;
+      peer.send({
+        type: 'blackout',
+        active: student.blackout,
+        text: current.blackoutMessage,
+      });
+      if (current.exam.running) {
+        peer.send({ type: 'exam', active: true, remainingMs: Math.max(0, current.exam.endAt - Date.now()) });
+      }
+    },
+    onMessage: (msg) => {
+      if (!isCurrent(peer)) return;
+      if (msg.type === 'status' && ['working', 'help', 'done'].includes(msg.status)) {
+        grid.setExamStatus(uid, msg.status);
+        if (msg.status === 'help' && ui.sound.checked) playPendingChime();
+      }
     },
   });
   student.peer = peer;
@@ -496,10 +548,176 @@ function renderToolbar(state) {
   });
   const shownCount = state.filteredTotal ?? state.total;
   ui.pageLabel.textContent = `${state.page + 1} / ${state.pages} · ${shownCount}명`;
-  ui.stats.textContent = state.total > 0 ? `연결 ${state.connected ?? 0}/${state.total}` : '';
+  const parts = [];
+  if (state.total > 0) parts.push(`연결 ${state.connected ?? 0}/${state.total}`);
+  if (state.doneCount > 0) parts.push(`완료 ${state.doneCount}`);
+  if (state.helpCount > 0) parts.push(`도움 ${state.helpCount}`);
+  ui.stats.textContent = parts.join(' · ');
+
+  const selCount = state.selectedIds?.length ?? 0;
+  ui.selectedCount.textContent = `${selCount}명 선택`;
+  ui.blackoutSelected.disabled = selCount === 0;
+  if (selCount > 0 && room) {
+    const allLocked = state.selectedIds.every((uid) => room.students.get(uid)?.blackout);
+    ui.blackoutSelected.textContent = allLocked ? '⬜ 선택 검은 화면 해제' : '⬛ 선택 검은 화면';
+  } else {
+    ui.blackoutSelected.textContent = '⬛ 선택 검은 화면';
+  }
+
   ui.cover.textContent = state.covered ? '가림 중 · 화면 보기' : '화면 가리기';
   ui.cover.classList.toggle('active', state.covered);
   renderStage();
+}
+
+// ── 수행평가 타이머 · 일괄 메세지 · 검은 화면 ─────
+function broadcast(payload, targetIds = null) {
+  if (!room) return 0;
+  const ids = targetIds ?? [...room.students.keys()];
+  let sent = 0;
+  ids.forEach((uid) => {
+    const student = room.students.get(uid);
+    if (student?.peer?.send(payload)) sent += 1;
+  });
+  return sent;
+}
+
+function setBlackoutFor(uids, active, text = '선생님을 봐 주세요') {
+  if (!room) return;
+  room.blackoutMessage = text;
+  uids.forEach((uid) => {
+    const student = room.students.get(uid);
+    if (!student) return;
+    student.blackout = active;
+    grid.setBlackout(uid, active);
+    student.peer?.send({ type: 'blackout', active, text });
+  });
+}
+
+function toggleSelectedBlackout() {
+  if (!room || !view.selectedIds.length) return;
+  const allLocked = view.selectedIds.every((uid) => room.students.get(uid)?.blackout);
+  setBlackoutFor(view.selectedIds, !allLocked, '선생님을 봐 주세요');
+}
+
+function toggleAllBlackout() {
+  if (!room) return;
+  room.globalBlackout = !room.globalBlackout;
+  const text = room.globalBlackout ? '선생님을 봐 주세요' : '';
+  setBlackoutFor([...room.students.keys()], room.globalBlackout, text);
+  ui.blackoutAll.textContent = room.globalBlackout ? '⬜ 전체 검은 화면 해제' : '⬛ 전체 검은 화면';
+  ui.blackoutAll.setAttribute('aria-pressed', String(room.globalBlackout));
+}
+
+function formatDuration(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function renderExamTimer() {
+  if (!room) return;
+  const { exam } = room;
+  const ms = exam.running ? Math.max(0, exam.endAt - Date.now()) : exam.remainingMs;
+  ui.examCountdown.textContent = formatDuration(ms);
+  ui.examCountdown.classList.toggle('urgent', ms > 0 && ms <= 60_000);
+}
+
+function stopExamInterval() {
+  if (!room) return;
+  clearInterval(room.exam.timer);
+  room.exam.timer = 0;
+}
+
+function startOrPauseExam() {
+  if (!room) return;
+  const { exam } = room;
+  if (exam.running) {
+    exam.remainingMs = Math.max(0, exam.endAt - Date.now());
+    exam.running = false;
+    stopExamInterval();
+    ui.examStart.textContent = '타이머 재개';
+    broadcast({ type: 'exam', active: false, remainingMs: exam.remainingMs });
+    renderExamTimer();
+    return;
+  }
+  if (exam.remainingMs <= 0) {
+    const mins = Math.min(180, Math.max(1, Number(ui.examMinutes.value) || 10));
+    ui.examMinutes.value = String(mins);
+    exam.remainingMs = mins * 60_000;
+  }
+  exam.running = true;
+  exam.endAt = Date.now() + exam.remainingMs;
+  ui.examCountdown.hidden = false;
+  ui.examStart.textContent = '일시정지';
+  broadcast({ type: 'exam', active: true, remainingMs: exam.remainingMs });
+  renderExamTimer();
+
+  stopExamInterval();
+  exam.timer = setInterval(() => {
+    if (!room || !room.exam.running) return;
+    const left = room.exam.endAt - Date.now();
+    if (left <= 0) {
+      room.exam.running = false;
+      room.exam.remainingMs = 0;
+      stopExamInterval();
+      renderExamTimer();
+      ui.examStart.textContent = '타이머 시작';
+      broadcast({ type: 'exam', active: false, remainingMs: 0 });
+      if (ui.sound.checked) playPendingChime();
+      if (ui.examAutoLock.checked) {
+        room.globalBlackout = true;
+        setBlackoutFor([...room.students.keys()], true, '수행평가 시간이 종료되었습니다');
+        ui.blackoutAll.textContent = '⬜ 전체 검은 화면 해제';
+        ui.blackoutAll.setAttribute('aria-pressed', 'true');
+      } else {
+        notice(ui.roomMessage, '수행평가 타이머가 종료되었습니다.');
+      }
+      return;
+    }
+    renderExamTimer();
+  }, 500);
+}
+
+function resetExam() {
+  if (!room) return;
+  stopExamInterval();
+  room.exam.running = false;
+  room.exam.remainingMs = 0;
+  room.exam.endAt = 0;
+  ui.examCountdown.hidden = true;
+  ui.examStart.textContent = '타이머 시작';
+  broadcast({ type: 'exam', active: false, remainingMs: 0, reset: true });
+}
+
+function openMessageModal() {
+  if (!room) return;
+  const targets = view.selectedIds.length ? view.selectedIds : null;
+  const count = targets ? targets.length : room.students.size;
+  ui.messageTarget.textContent = targets
+    ? `선택한 학생 ${count}명에게 발송합니다.`
+    : `전체 학생(${count}명)에게 발송합니다.`;
+  ui.messageText.value = '';
+  ui.messageModal.hidden = false;
+  ui.messageText.focus();
+}
+
+function sendBulkMessage() {
+  if (!room) return;
+  const text = normalizeName(ui.messageText.value).slice(0, 200);
+  if (!text) return;
+  const targets = view.selectedIds.length ? view.selectedIds : null;
+  const sent = broadcast({
+    type: 'notice',
+    text,
+    urgent: ui.messageUrgent.checked,
+    at: Date.now(),
+  }, targets);
+  ui.messageModal.hidden = true;
+  notice(ui.roomMessage, `${sent}명에게 메세지를 보냈습니다.`);
+  setTimeout(() => {
+    if (ui.roomMessage.textContent.endsWith('메세지를 보냈습니다.')) notice(ui.roomMessage);
+  }, 2500);
 }
 
 function renderStage() {
@@ -513,6 +731,7 @@ function closeRoom() {
   clearInterval(statsTimer);
   statsTimer = 0;
   if (!room) return;
+  stopExamInterval();
   const closing = room;
   room = null; // 이후에 도착하는 콜백은 무시된다.
   closing.watchers.forEach((off) => off());
@@ -557,6 +776,28 @@ function bindEvents() {
   ui.prev.addEventListener('click', () => grid.move(-1));
   ui.next.addEventListener('click', () => grid.move(1));
   ui.search.addEventListener('input', () => grid.set({ filter: ui.search.value }));
+  ui.statusFilter.addEventListener('change', () => grid.set({ statusFilter: ui.statusFilter.value }));
+  ui.examStart.addEventListener('click', startOrPauseExam);
+  ui.examReset.addEventListener('click', resetExam);
+  ui.selectVisible.addEventListener('click', () => grid.selectVisible());
+  ui.selectIncomplete.addEventListener('click', () => grid.selectIncomplete());
+  ui.clearSelect.addEventListener('click', () => grid.clearSelection());
+  ui.openMessage.addEventListener('click', openMessageModal);
+  ui.blackoutSelected.addEventListener('click', toggleSelectedBlackout);
+  ui.blackoutAll.addEventListener('click', toggleAllBlackout);
+  ui.resetStatus.addEventListener('click', () => {
+    if (!room) return;
+    grid.resetExamStatuses();
+    broadcast({ type: 'resetStatus' });
+  });
+  ui.closeMessage.addEventListener('click', () => { ui.messageModal.hidden = true; });
+  ui.sendMessage.addEventListener('click', sendBulkMessage);
+  ui.presetButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ui.messageText.value = btn.dataset.preset;
+      ui.messageText.focus();
+    });
+  });
   ui.auto.addEventListener('change', () => grid.set({ auto: ui.auto.checked }));
   ui.order.addEventListener('change', () => grid.set({ random: ui.order.value === 'random' }));
   ui.seconds.addEventListener('change', () => grid.set({ seconds: Number(ui.seconds.value) }));
@@ -591,6 +832,10 @@ function bindEvents() {
   document.addEventListener('keydown', (event) => {
     if (!room) return;
     if (event.key === 'Escape') {
+      if (!ui.messageModal.hidden) {
+        ui.messageModal.hidden = true;
+        return;
+      }
       if (!ui.shortcutHelp.hidden) {
         ui.shortcutHelp.hidden = true;
         ui.helpButton.setAttribute('aria-expanded', 'false');

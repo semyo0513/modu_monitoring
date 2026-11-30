@@ -301,6 +301,156 @@ a { color: var(--accent); }
   font-size: .8rem;
 }
 
+/* ── 수행평가 · 일괄 제어 · 검은 화면 ───────────── */
+.exam-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--dark-line);
+  background: #101920;
+  font-size: .86rem;
+}
+.bar-label { font-weight: 700; color: #5eead4; }
+.exam-bar input[type="number"] {
+  width: 58px;
+  padding: 3px 6px;
+  border: 1px solid var(--dark-line);
+  border-radius: 6px;
+  background: var(--dark-bg);
+  color: var(--dark-text);
+  text-align: center;
+}
+.exam-countdown {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #1e293b;
+  color: #5eead4;
+  font-variant-numeric: tabular-nums;
+  font-size: .95rem;
+}
+.exam-countdown.urgent { background: #7c2d12; color: #fed7aa; }
+
+.tile.selected { border-color: #38bdf8; box-shadow: 0 0 0 2px rgb(56 189 248 / 45%); }
+.tile[data-exam="help"] { border-color: #f59e0b; box-shadow: 0 0 0 2px rgb(245 158 11 / 40%); }
+.tile[data-exam="done"] { border-color: #10b981; }
+.tile-select { accent-color: #38bdf8; cursor: pointer; margin: 0; }
+.tile-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: .75rem;
+  font-weight: 700;
+  pointer-events: none;
+  background: rgb(15 23 42 / 82%);
+  color: #f8fafc;
+}
+.tile-badge[data-kind="help"] { background: #d97706; color: #fff; }
+.tile-badge[data-kind="done"] { background: #059669; color: #fff; }
+.tile-badge[data-kind="blackout"] { background: #000; border: 1px solid #475569; color: #e2e8f0; }
+.tile-badge:empty { display: none; }
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgb(0 0 0 / 65%);
+}
+.modal {
+  width: min(480px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--dark-line);
+  border-radius: 14px;
+  background: var(--dark-surface);
+  color: var(--dark-text);
+  box-shadow: 0 20px 50px rgb(0 0 0 / 55%);
+}
+.modal h3, .modal p { margin: 0; }
+.modal-target { color: #5eead4; font-size: .9rem; font-weight: 700; }
+.preset-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.preset-btn { font-size: .8rem !important; padding: 4px 8px !important; }
+.modal textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--dark-line);
+  border-radius: 8px;
+  background: var(--dark-bg);
+  color: var(--dark-text);
+  font: inherit;
+  resize: vertical;
+}
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.modal .primary { background: var(--accent); border-color: #2dd4bf; color: #fff; font-weight: 700; }
+
+/* 학생 수행평가 · 메세지 · 검은 화면 */
+.exam-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: .92rem;
+}
+.exam-banner strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; color: #5eead4; }
+.exam-banner.urgent { background: #9a3412; }
+.exam-banner.urgent strong { color: #fde68a; }
+
+.teacher-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+  border: 2px solid var(--accent);
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+.teacher-msg-head { display: flex; justify-content: space-between; align-items: center; font-size: .85rem; color: var(--accent); }
+.teacher-msg p { font-weight: 700; white-space: pre-wrap; word-break: break-word; }
+
+.exam-status-box { display: flex; flex-direction: column; gap: 6px; }
+.exam-status-label { font-size: .85rem; font-weight: 700; color: var(--muted); }
+.exam-status-group { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.exam-status-group button { padding: 8px 6px; font-size: .86rem; }
+.exam-status-group button[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+.exam-status-group button[data-exam-status="help"][aria-pressed="true"] {
+  background: #d97706;
+  border-color: #d97706;
+}
+
+.blackout-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #000000;
+  color: #f8fafc;
+  text-align: center;
+}
+.blackout-box { max-width: 520px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.blackout-icon { font-size: 3rem; }
+.blackout-box h1 { margin: 0; font-size: clamp(1.6rem, 4vw, 2.4rem); }
+.blackout-box p { margin: 0; color: #94a3b8; }
+
 @media (max-width: 820px) {
   .group.end { margin-left: 0; }
   .group { flex-wrap: wrap; }

@@ -45,9 +45,29 @@
         <p id="who" class="who"></p>
         <span id="sessionTimer" class="session-timer">00:00</span>
       </div>
+      <div id="examBanner" class="exam-banner" hidden>
+        <span>수행평가 남은 시간</span>
+        <strong id="examRemaining">00:00</strong>
+      </div>
       <div id="status" class="status" data-state="waiting" role="status">
         <h1 id="statusTitle"></h1>
         <p id="statusDetail"></p>
+      </div>
+      <div id="teacherMessageBox" class="teacher-msg" role="alert" hidden>
+        <div class="teacher-msg-head">
+          <strong>선생님 메세지</strong>
+          <span id="teacherMessageTime"></span>
+        </div>
+        <p id="teacherMessageText"></p>
+        <button type="button" id="ackMessageButton" class="primary">확인했습니다</button>
+      </div>
+      <div class="exam-status-box">
+        <span class="exam-status-label">내 수행평가 상태</span>
+        <div class="exam-status-group" role="group" aria-label="내 수행평가 상태">
+          <button type="button" data-exam-status="working" aria-pressed="true">진행 중</button>
+          <button type="button" data-exam-status="help" aria-pressed="false">✋ 도움 요청</button>
+          <button type="button" data-exam-status="done" aria-pressed="false">✅ 제출 완료</button>
+        </div>
       </div>
       <div class="tips">
         <ul>
@@ -61,6 +81,13 @@
       </div>
     </section>
   </main>
+  <div id="blackoutOverlay" class="blackout-overlay" hidden>
+    <div class="blackout-box">
+      <div class="blackout-icon">⬛</div>
+      <h1 id="blackoutText">선생님을 봐 주세요</h1>
+      <p>선생님이 화면 잠금을 해제할 때까지 기다려 주세요.</p>
+    </div>
+  </div>
   <script type="module" src="js/student.js"></script>
 </body>
 </html>
