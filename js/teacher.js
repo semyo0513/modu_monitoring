@@ -381,6 +381,7 @@ function iceProvider(current) {
     if (current.ice && Date.now() - current.ice.at < ICE_MAX_AGE) return current.ice.promise;
     const entry = { at: Date.now(), promise: null };
     entry.promise = getIceServers(TURN_WORKER_URL, user, current.code).then((servers) => {
+      if (!TURN_WORKER_URL || TURN_WORKER_URL.includes('YOUR_')) return servers;
       const hasTurn = servers.some((s) => [].concat(s.urls).some((u) => u.startsWith('turn')));
       if (!hasTurn) {
         if (current.ice === entry) current.ice = null; // 다음 연결 때 다시 요청

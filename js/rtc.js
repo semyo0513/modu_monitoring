@@ -11,10 +11,14 @@ export const QUALITY = Object.freeze({
   high: { active: true, height: 1080, maxBitrate: 1_200_000, maxFramerate: 10 },
 });
 
-const FALLBACK_ICE = [{ urls: 'stun:stun.cloudflare.com:3478' }];
+const FALLBACK_ICE = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+];
 
-// 승인된 사용자만 Worker에서 임시 TURN 자격증명을 받는다.
+// 승인된 사용자만 Worker에서 임시 TURN 자격증명을 받는다. Worker 주소가 비어 있으면 STUN 직접 연결을 사용한다.
 export async function getIceServers(workerUrl, user, room) {
+  if (!workerUrl || workerUrl.includes('YOUR_')) return FALLBACK_ICE;
   try {
     const res = await fetch(workerUrl, {
       method: 'POST',

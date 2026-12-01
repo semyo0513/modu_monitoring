@@ -8,10 +8,10 @@ export const firebaseConfig = {
   apiKey: 'YOUR_API_KEY',
   authDomain: 'YOUR_PROJECT_ID.firebaseapp.com',
   // Realtime Database 화면에 표시되는 주소를 그대로 복사한다(리전에 따라 형식이 다르다).
-  databaseURL: 'YOUR_DATABASE_URL',
+  databaseURL: 'https://gas-web-80bc9-default-rtdb.asia-southeast1.firebasedatabase.app',
   projectId: 'YOUR_PROJECT_ID',
   appId: 'YOUR_APP_ID',
 };
 
-// worker/turn.js를 배포한 Cloudflare Worker 주소
-export const TURN_WORKER_URL = 'YOUR_WORKER_URL';
+// worker/turn.js를 배포한 Cloudflare Worker 주소 (비워 두면 Worker 없이 STUN 직접 연결로 동작)
+export const TURN_WORKER_URL = '';
